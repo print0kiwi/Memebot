@@ -15,7 +15,7 @@ of the post, then re-checks at +15 min, +1 h and +4 h. So over time you learn wh
 accounts' calls actually go up, and how fast (x_calls.csv / --report).
 
 Needs ONE of these in .env:
-  TWITTERAPI_IO_KEY=...    twitterapi.io, ~$0.15 per 1,000 tweets (cheapest)
+  SORSA_API_KEY=...        read-only, one metered request per account per poll
   X_BEARER_TOKEN=...       official X API, pay-per-use (~$0.005 per post read)
 Prices come from GeckoTerminal's free API (no key).
 
@@ -77,6 +77,8 @@ def http_json(url, headers=None, tries=4):
             with urllib.request.urlopen(req, timeout=30) as r:
                 return json.loads(r.read())
         except urllib.error.HTTPError as e:
+            if e.code == 410 and url.startswith("https://api.twitterapi.io/"):
+                raise SystemExit("TwitterAPI.io discontinued service. Set SORSA_API_KEY or replace TWITTERAPI_IO_KEY with X_BEARER_TOKEN.")
             if e.code in (401, 403):
                 raise SystemExit(f"Access refused ({e.code}) for {url.split('?')[0]}. Check your key.")
             if e.code == 404:
@@ -88,6 +90,41 @@ def http_json(url, headers=None, tries=4):
 
 
 # ---------------------------------------------------------------- X providers
+class Sorsa:
+    name = "Sorsa"
+
+    def __init__(self, key):
+        self.key = key
+
+    def latest(self, handle, state):
+        req = urllib.request.Request(
+            "https://api.sorsa.io/v3/user-tweets",
+            data=json.dumps({"username": handle.lstrip("@"), "with_replies": True}).encode(),
+            headers={"Content-Type": "application/json", "User-Agent": "x-monitor/1.0"},
+        )
+        req.add_unredirected_header("ApiKey", self.key)
+        try:
+            with urllib.request.urlopen(req, timeout=30) as response:
+                data = json.load(response)
+            if not isinstance(data, dict) or not isinstance(data.get("tweets"), list):
+                raise ValueError("missing tweets array")
+            posts = {}
+            for row in data["tweets"]:
+                if not isinstance(row, dict) or not isinstance(row.get("full_text"), str):
+                    continue
+                post = norm(row, handle)
+                if post["id"].isdigit() and post["text"].strip():
+                    posts.setdefault(post["id"], post)
+            return list(posts.values())
+        except urllib.error.HTTPError as exc:
+            if exc.code in (401, 402, 403):
+                raise SystemExit(f"Sorsa HTTP {exc.code}: check SORSA_API_KEY and credits.")
+            print(f"Sorsa HTTP {exc.code} for @{handle}, skipping this poll.")
+        except (OSError, ValueError, TypeError, AttributeError) as exc:
+            print(f"Sorsa {type(exc).__name__} for @{handle}, skipping this poll.")
+        return []
+
+
 class TwitterApiIo:
     name = "twitterapi.io"
 
@@ -289,12 +326,15 @@ def main():
         return report()
 
     key, bearer = os.getenv("TWITTERAPI_IO_KEY"), os.getenv("X_BEARER_TOKEN")
-    if key:
+    sorsa = os.getenv("SORSA_API_KEY", "").strip()
+    if sorsa:
+        provider = Sorsa(sorsa)
+    elif key:
         provider = TwitterApiIo(key)
     elif bearer:
         provider = OfficialX(bearer)
     else:
-        sys.exit("Set TWITTERAPI_IO_KEY (cheapest) or X_BEARER_TOKEN in .env")
+        sys.exit("Set SORSA_API_KEY or X_BEARER_TOKEN in .env")
     keywords = [k.strip().lower() for k in (a.keywords or os.getenv("X_KEYWORDS") or DEFAULT_KEYWORDS).split(",")]
     handles = load_accounts(a.accounts)
     state = json.load(open(STATE)) if os.path.exists(STATE) else {}

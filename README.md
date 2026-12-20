@@ -120,7 +120,7 @@ The research tools (`analyze_wallets.py`, `x_monitor.py`, `backtest/`) need no i
 1. **Analyze the wallets.** Get a free key at [helius.dev](https://helius.dev), then run:
    `python analyze_wallets.py --helius-key YOUR_KEY --days 30`
    This writes `wallets/best_wallets.txt` with the wallets worth copying.
-2. **Start the X monitor** in a second window. Put a [twitterapi.io](https://twitterapi.io) key in `.env`, then run:
+2. **Start the X monitor** in a second window. Set a separate `SORSA_API_KEY` or an official `X_BEARER_TOKEN` in `.env`, remove the discontinued TwitterAPI.io key, then run:
    `python x_monitor.py`
 3. **Run the bot in paper mode:** `python bot.py`
 4. **After a week or more,** check `trades.csv`, re-run step 1 with `--bot-log wallet_trades.csv` added, and check `python x_monitor.py --report`.
@@ -199,7 +199,7 @@ The first run downloads a lot (494 wallets × up to 1,000 swaps), so it takes a 
 
 When an account posts a contract address, the monitor records the price at that moment and again at +15 minutes, +1 hour and +4 hours. `python x_monitor.py --report` then shows each account's average move and hit rate after posting.
 
-- **Cost:** twitterapi.io runs about $2–3 per day for 11 accounts polled every minute. The official X API (`X_BEARER_TOKEN`) is pay-per-use, at about $0.005 per post read.
+- **Cost:** [Sorsa](https://api.sorsa.io/migrate-from-twitterapi-io) takes priority when configured. It reads one metered page per account per poll. For 11 handles, try `python x_monitor.py --once` (up to 11 requests) before polling continuously. Increase `--interval` to reduce usage. A busy account can post more than one page between polls. The official X API has separate pricing.
 - **Low signal on some accounts:** @realDonaldTrump rarely posts on X, so expect little from it. @elonmusk posts a lot, mostly unrelated to the market.
 - **Not wired into trading:** the monitor only logs and alerts; it doesn't trade. Influencers often post coins they already hold, so measure their calls with `--report` before acting on them.
 
